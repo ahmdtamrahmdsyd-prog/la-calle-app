@@ -100,9 +100,12 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            mkdir -p shots && echo started > shots/00-started.txt && uname -a > shots/01-env.txt 2>&1 && (ls -l /dev/kvm >> shots/01-env.txt 2>&1 || true) && nproc >> shots/01-env.txt 2>&1 && free -m >> shots/01-env.txt 2>&1 && adb devices >> shots/01-env.txt 2>&1
-            adb wait-for-device > shots/02-run.log 2>&1 && adb shell wm size 720x1612 >> shots/02-run.log 2>&1 && adb shell wm density 320 >> shots/02-run.log 2>&1 && adb install -r out/LA-CALLE.apk >> shots/02-run.log 2>&1
-            for q in auto alta media baja; do adb shell am force-stop com.mohmed.lacalle; sleep 2; adb logcat -c; adb shell am start -n com.mohmed.lacalle/.MainActivity -e perf 1 -e play 1 -e q $q; sleep 50; adb exec-out screencap -p > shots/$q-1-menu.png; sleep 45; adb exec-out screencap -p > shots/$q-2-play.png; adb logcat -d > shots/$q-logcat.txt; grep -E LACALLE shots/$q-logcat.txt | tail -40 >> shots/03-numbers.txt; done
+            mkdir -p shots && echo started > shots/00-started.txt && (uname -a; ls -l /dev/kvm; nproc; free -m; adb devices) > shots/01-env.txt 2>&1 || true
+            timeout 120 adb wait-for-device > shots/02-run.log 2>&1 || echo no-device >> shots/02-run.log
+            timeout 60 adb shell wm size 720x1612 >> shots/02-run.log 2>&1 || true
+            timeout 60 adb shell wm density 320 >> shots/02-run.log 2>&1 || true
+            timeout 300 adb install -r out/LA-CALLE.apk >> shots/02-run.log 2>&1 || echo install-failed >> shots/02-run.log
+            for q in auto alta media baja; do timeout 30 adb shell am force-stop com.mohmed.lacalle; sleep 2; timeout 30 adb logcat -c; timeout 30 adb shell am start -n com.mohmed.lacalle/.MainActivity -e perf 1 -e play 1 -e q $q; sleep 40; timeout 30 adb shell screencap -p /sdcard/$q-1.png; timeout 60 adb pull /sdcard/$q-1.png shots/$q-1-menu.png; sleep 40; timeout 30 adb shell screencap -p /sdcard/$q-2.png; timeout 60 adb pull /sdcard/$q-2.png shots/$q-2-play.png; timeout 90 adb logcat -d > shots/$q-logcat.txt; grep -E LACALLE shots/$q-logcat.txt | tail -40 >> shots/03-numbers.txt; done
             echo done >> shots/03-numbers.txt
             exit 0
 
@@ -128,4 +131,4 @@ jobs:
           path: shots/
           if-no-files-found: ignore
 
-# rebuild on android 14 (his phone) after the import-map fix
+# android 14 run with guarded adb calls
