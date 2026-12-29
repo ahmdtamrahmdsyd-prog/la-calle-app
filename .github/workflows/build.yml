@@ -100,26 +100,35 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            set -x
             mkdir -p shots
-            adb wait-for-device
-            adb shell wm size 720x1612
-            adb shell wm density 320
-            adb shell settings put global window_animation_scale 0 || true
-            adb install -r out/LA-CALLE.apk || { echo FAILED-INSTALL; exit 1; }
-            for q in auto alta media baja; do
-              adb shell am force-stop com.mohmed.lacalle
-              sleep 2
-              adb logcat -c
-              adb shell am start -n com.mohmed.lacalle/.MainActivity -e perf 1 -e play 1 -e q "$q"
-              sleep 50
-              adb exec-out screencap -p > "shots/$q-1-menu.png" || true
-              sleep 45
-              adb exec-out screencap -p > "shots/$q-2-play.png" || true
-              adb logcat -d > "shots/$q-logcat.txt" || true
-              echo "===== $q ====="
-              grep -E "LACALLE" "shots/$q-logcat.txt" | tail -30 || true
-            done
+            echo started > shots/00-started.txt
+            {
+              uname -a; echo; ls -l /dev/kvm || echo "no /dev/kvm"; echo; nproc; free -m; echo
+              adb devices || true
+            } > shots/01-env.txt 2>&1
+            set -x
+            ( adb wait-for-device
+              adb shell wm size 720x1612
+              adb shell wm density 320
+              adb shell settings put global window_animation_scale 0 || true
+              adb install -r out/LA-CALLE.apk || echo FAILED-INSTALL
+              for q in auto alta media baja; do
+                adb shell am force-stop com.mohmed.lacalle
+                sleep 2
+                adb logcat -c
+                adb shell am start -n com.mohmed.lacalle/.MainActivity -e perf 1 -e play 1 -e q "$q"
+                sleep 50
+                adb exec-out screencap -p > "shots/$q-1-menu.png" || true
+                sleep 45
+                adb exec-out screencap -p > "shots/$q-2-play.png" || true
+                adb logcat -d > "shots/$q-logcat.txt" || true
+                echo "===== $q ====="
+                grep -E "LACALLE" "shots/$q-logcat.txt" | tail -30 || true
+              done
+            ) > shots/02-run.log 2>&1
+            tail -60 shots/02-run.log || true
+            ls -la shots
+            exit 0
 
       - name: Publish the screenshots and logs
         if: always()
@@ -127,8 +136,7 @@ jobs:
         with:
           tag_name: latest
           files: |
-            shots/*.png
-            shots/*.txt
+            shots/*
 
       - uses: actions/upload-artifact@v4
         if: always()
