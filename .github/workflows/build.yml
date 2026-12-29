@@ -1,0 +1,138 @@
+name: build-apk
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  BASE: https://la-calle.mido-tamer.workers.dev
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Unpack the app sources
+        run: |
+          curl -fsSL -o app-src.zip "$BASE/app/app-src.zip"
+          unzip -q -o app-src.zip -d .
+          ls -la
+
+      - name: Bring in the game files and the quality patch
+        run: |
+          git clone --depth 1 https://github.com/carrizal1218/la-calle.git /tmp/game
+          rm -rf /tmp/game/.git /tmp/game/.github /tmp/game/herramientas
+          mkdir -p app/src/main/assets
+          rm -rf app/src/main/assets/site
+          cp -r /tmp/game app/src/main/assets/site
+          cp -r patched/. app/src/main/assets/site/
+          V=$(curl -fsSL "$BASE/version.json" | python3 -c "import sys,json;print(json.load(sys.stdin)['version'])")
+          printf '%s' "$V" > app/src/main/assets/site_version.txt
+          echo "bundled version: $V"
+          du -sh app/src/main/assets/site
+          find app/src/main/assets/site -type f | wc -l
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build the release APK
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Collect the APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/*.apk out/LA-CALLE.apk
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: out/LA-CALLE.apk
+
+      - name: Publish the APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: لا كالي
+          body: احدث نسخة من تطبيق لا كالي
+          files: out/LA-CALLE.apk
+          make_latest: true
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: out
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the app at his phone size on every quality level
+        id: emulator
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -x
+            mkdir -p shots
+            adb wait-for-device
+            adb shell wm size 720x1612
+            adb shell wm density 320
+            adb shell settings put global window_animation_scale 0 || true
+            adb install -r out/LA-CALLE.apk || { echo FAILED-INSTALL; exit 1; }
+            for q in auto alta media baja; do
+              adb shell am force-stop com.mohmed.lacalle
+              sleep 2
+              adb logcat -c
+              adb shell am start -n com.mohmed.lacalle/.MainActivity -e perf 1 -e play 1 -e q "$q"
+              sleep 50
+              adb exec-out screencap -p > "shots/$q-1-menu.png" || true
+              sleep 45
+              adb exec-out screencap -p > "shots/$q-2-play.png" || true
+              adb logcat -d > "shots/$q-logcat.txt" || true
+              echo "===== $q ====="
+              grep -E "LACALLE" "shots/$q-logcat.txt" | tail -30 || true
+            done
+
+      - name: Publish the screenshots and logs
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          files: |
+            shots/*.png
+            shots/*.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots/
+          if-no-files-found: ignore
