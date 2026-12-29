@@ -127,3 +127,5 @@ jobs:
           name: shots
           path: shots/
           if-no-files-found: ignore
+
+# rebuild after the import-map fix (b93449509349b3d4)
