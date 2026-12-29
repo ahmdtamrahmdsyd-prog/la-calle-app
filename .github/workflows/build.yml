@@ -102,32 +102,27 @@ jobs:
           script: |
             mkdir -p shots
             echo started > shots/00-started.txt
-            {
-              uname -a; echo; ls -l /dev/kvm || echo "no /dev/kvm"; echo; nproc; free -m; echo
-              adb devices || true
-            } > shots/01-env.txt 2>&1
-            set -x
-            ( adb wait-for-device
-              adb shell wm size 720x1612
-              adb shell wm density 320
-              adb shell settings put global window_animation_scale 0 || true
-              adb install -r out/LA-CALLE.apk || echo FAILED-INSTALL
-              for q in auto alta media baja; do
-                adb shell am force-stop com.mohmed.lacalle
-                sleep 2
-                adb logcat -c
-                adb shell am start -n com.mohmed.lacalle/.MainActivity -e perf 1 -e play 1 -e q "$q"
-                sleep 50
-                adb exec-out screencap -p > "shots/$q-1-menu.png" || true
-                sleep 45
-                adb exec-out screencap -p > "shots/$q-2-play.png" || true
-                adb logcat -d > "shots/$q-logcat.txt" || true
-                echo "===== $q ====="
-                grep -E "LACALLE" "shots/$q-logcat.txt" | tail -30 || true
-              done
-            ) > shots/02-run.log 2>&1
-            tail -60 shots/02-run.log || true
-            ls -la shots
+            uname -a > shots/01-env.txt 2>&1
+            ls -l /dev/kvm >> shots/01-env.txt 2>&1
+            nproc >> shots/01-env.txt 2>&1
+            free -m >> shots/01-env.txt 2>&1
+            adb devices >> shots/01-env.txt 2>&1
+            adb wait-for-device >> shots/02-run.log 2>&1
+            adb shell wm size 720x1612 >> shots/02-run.log 2>&1
+            adb shell wm density 320 >> shots/02-run.log 2>&1
+            adb install -r out/LA-CALLE.apk >> shots/02-run.log 2>&1
+            for q in auto alta media baja; do
+              adb shell am force-stop com.mohmed.lacalle >> shots/02-run.log 2>&1
+              sleep 2
+              adb logcat -c
+              adb shell am start -n com.mohmed.lacalle/.MainActivity -e perf 1 -e play 1 -e q $q >> shots/02-run.log 2>&1
+              sleep 50
+              adb exec-out screencap -p > shots/$q-1-menu.png
+              sleep 45
+              adb exec-out screencap -p > shots/$q-2-play.png
+              adb logcat -d > shots/$q-logcat.txt
+              grep -E "LACALLE" shots/$q-logcat.txt | tail -40 >> shots/03-numbers.txt
+            done
             exit 0
 
       - name: Publish the screenshots and logs
@@ -137,6 +132,13 @@ jobs:
           tag_name: latest
           files: |
             shots/*
+
+      - name: Post the numbers as an issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue create --title "emulator run ${{ github.run_id }}" --body-file shots/03-numbers.txt || gh issue create --title "emulator run ${{ github.run_id }} (no numbers)" --body-file shots/01-env.txt || true
 
       - uses: actions/upload-artifact@v4
         if: always()
