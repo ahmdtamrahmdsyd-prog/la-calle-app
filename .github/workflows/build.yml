@@ -131,4 +131,4 @@ jobs:
           path: shots/
           if-no-files-found: ignore
 
-# android 11 run with guarded adb calls, legacy syntax fixed
+# android 11 run, legacy syntax fixed, take 2
